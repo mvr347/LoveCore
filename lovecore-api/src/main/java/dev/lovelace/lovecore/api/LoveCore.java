@@ -1,5 +1,6 @@
 package dev.lovelace.lovecore.api;
 
+import dev.lovelace.lovecore.api.bypass.BypassService;
 import dev.lovelace.lovecore.api.display.DisplayPrefs;
 import dev.lovelace.lovecore.api.provider.Named;
 import dev.lovelace.lovecore.api.provider.Providers;
@@ -44,6 +45,16 @@ public final class LoveCore {
         }
         RegisteredServiceProvider<T> provider = Bukkit.getServicesManager().getRegistration(type);
         return Optional.ofNullable(provider).map(RegisteredServiceProvider::getProvider);
+    }
+
+    /**
+     * Включён ли у игрока режим обхода ограничений (LoveEssential {@code /lea bypass}).
+     *
+     * <p>Нет ядра или нет LoveEssential - {@code false}: отсутствие сервиса никогда не снимает ограничение.
+     * Вызывать с главного потока.</p>
+     */
+    public static boolean bypassing(org.bukkit.entity.Player player) {
+        return player != null && service(BypassService.class).map(s -> s.isBypassing(player)).orElse(false);
     }
 
     /**
