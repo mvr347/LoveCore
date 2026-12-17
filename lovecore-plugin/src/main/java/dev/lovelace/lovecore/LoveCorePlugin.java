@@ -28,6 +28,7 @@ import dev.lovelace.lovecore.territory.ClaimsTerritoryOracle;
 import org.bukkit.Bukkit;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -142,6 +143,17 @@ public final class LoveCorePlugin extends JavaPlugin implements Listener {
         Bukkit.getPluginManager().registerEvents(this, this);
 
         getLogger().info("LoveCore поднят, служб зарегистрировано: " + registered.size() + ".");
+    }
+
+    /**
+     * Re-links the currency bridge the moment ItemsAdder itself enables. ServerLoadEvent is not delivered by every core
+     * (Soulshale logs the currency as disabled), while PluginEnableEvent is; linking is idempotent, so both may run.
+     */
+    @EventHandler
+    public void onPluginEnable(PluginEnableEvent event) {
+        if (economy != null && "ItemsAdder".equals(event.getPlugin().getName())) {
+            economy.linkItemsAdder(this);
+        }
     }
 
     @EventHandler
