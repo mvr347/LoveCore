@@ -55,7 +55,17 @@ commands:
     permission: lovecore.alias.admin
     permission-message: ""
 
+  menutest:
+    description: Открыть меню любого плагина на просмотр (кнопки ничего не делают).
+    usage: /menutest <плагин> <меню> [состояния]
+    aliases: [мтест]
+    permission: lovecore.menutest
+    permission-message: ""
+
 permissions:
+  lovecore.menutest:
+    description: Просмотр меню плагинов командой /menutest.
+    default: op
   lovecore.admin:
     description: Доступ к служебной информации ядра.
     default: op
