@@ -123,6 +123,15 @@ public final class LoveCorePlugin extends JavaPlugin implements Listener {
             command.setTabCompleter(adminCommand);
         }
 
+        // /menutest: просмотр меню любого плагина экосистемы без действий (владелец, 2026-12-21).
+        var menuTest = new dev.lovelace.lovecore.preview.MenuTestCommand(this);
+        var menuTestCmd = getCommand("menutest");
+        if (menuTestCmd != null) {
+            menuTestCmd.setExecutor(menuTest);
+            menuTestCmd.setTabCompleter(menuTest);
+            Bukkit.getPluginManager().registerEvents(menuTest, this);
+        }
+
         // Алиасы команд ЛЮБОГО плагина экосистемы (не только LoveCore) - см. пакет alias.
         // aliasManager регистрирует их прямо в Bukkit.getCommandMap(), в обход plugin.yml,
         // поэтому появляются и исчезают вживую по /lovealias без рестарта сервера.
