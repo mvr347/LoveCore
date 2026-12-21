@@ -41,6 +41,8 @@ import org.bukkit.plugin.Plugin;
 public final class MenuTestCommand implements TabExecutor, Listener {
 
     private static final long COPY_DELAY_TICKS = 10L;
+    /** How long a menu that loads from storage may take before the preview gives up (10 ticks per try). */
+    private static final int MAX_TRIES = 10;
 
     private final Plugin plugin;
     private final PreviewProviders providers;
@@ -50,6 +52,7 @@ public final class MenuTestCommand implements TabExecutor, Listener {
     private static final class Capture {
         Inventory inventory;
         Component title;
+        int tries;
     }
 
     private static final class CopyHolder implements InventoryHolder {
@@ -113,7 +116,14 @@ public final class MenuTestCommand implements TabExecutor, Listener {
 
     private void showCopy(Player player, String name, Capture capture) {
         // A newer /menutest replaced this capture: its own task will show it.
-        if (!captures.remove(player.getUniqueId(), capture) || !player.isOnline()) return;
+        if (captures.get(player.getUniqueId()) != capture) return;
+        // Nothing opened yet (history and the like load first): keep intercepting, or the late menu would be real.
+        if (capture.inventory == null && ++capture.tries < MAX_TRIES && player.isOnline()) {
+            Bukkit.getScheduler().runTaskLater(plugin, () -> showCopy(player, name, capture), COPY_DELAY_TICKS);
+            return;
+        }
+        captures.remove(player.getUniqueId());
+        if (!player.isOnline()) return;
         Inventory source = capture.inventory;
         if (source == null) {
             player.sendMessage(Component.text("Меню " + name + " не открылось: нет нужных данных (клан, клейм, матч…).",
