@@ -1,9 +1,9 @@
 package dev.lovelace.lovecore.economy;
 
+import dev.lovelace.lovecore.api.content.ContentService;
 import dev.lovelace.lovecore.api.economy.Denomination;
 import dev.lovelace.lovecore.api.economy.LoveEconomy;
 import dev.lovelace.lovecore.api.economy.MoneyParser;
-import dev.lovelace.lovecore.integration.Neighbour;
 import org.bukkit.Material;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
@@ -11,7 +11,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.plugin.Plugin;
 
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -21,23 +20,10 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Валюта как физические предметы ItemsAdder в инвентаре игрока.
+ * Валюта как физические предметы в инвентаре игрока.
  *
- * <p>Мост к ItemsAdder — рефлексия через {@link Neighbour}, тем же приёмом, что и у оракулов.
- * ItemsAdder — softdepend, его может не быть на сервере, и ядро не должно падать из-за этого.
- * Без ItemsAdder номинал ни у одного предмета не находится — баланс всегда 0, списание и
- * выдача молча ничего не делают.</p>
- *
- * <p>По той же причине, по которой оракулы в {@code LoveCorePlugin} поднимаются не в
- * {@code onEnable()}, а на {@code ServerLoadEvent}: ядро объявлено в {@code loadbefore} у
- * своих соседей, но softdepend на ItemsAdder у него намеренно нет (иначе ядро грузилось бы
- * позже тех, кто в нём нуждается) — порядок между ядром и ItemsAdder никем не гарантирован.
- * Если связка резолвится один раз в конструкторе (вызывается из {@code onEnable()}), а
- * ItemsAdder в этот момент ещё не включился, {@link Neighbour} навсегда запоминает «сосед не
- * найден» — методы отражения остаются {@code null} до перезапуска сервера, и валюта не
- * работает вообще, хотя ItemsAdder мгновением позже включается штатно. Поэтому резолвинг
- * вынесен в отдельный {@link #linkItemsAdder(Plugin)}, который {@code LoveCorePlugin} зовёт
- * повторно на {@code ServerLoadEvent} — когда включились уже все.</p>
+ * <p>Сами предметы отдаёт {@link ContentService}: свой модуль ресурсов или ItemsAdder, если он установлен.
+ * Когда номинал не находится, баланс равен 0, а списание и выдача молча ничего не делают.</p>
  */
 public final class PhysicalEconomy implements LoveEconomy {
 
@@ -48,15 +34,11 @@ public final class PhysicalEconomy implements LoveEconomy {
     private volatile List<Denomination> allDenominations;
     private volatile double priceIndex = 1.0;
     private volatile int scaleVersion = 1;
-    private Neighbour itemsAdder;
-    private Method byItemStack;
-    private Method getNamespacedId;
-    private Method getInstance;
-    private Method getItemStack;
+    private final ContentService content;
 
-    public PhysicalEconomy(Plugin plugin) {
+    public PhysicalEconomy(Plugin plugin, ContentService content) {
+        this.content = content;
         applyConfig(plugin);
-        linkItemsAdder(plugin);
     }
 
     private void applyConfig(Plugin plugin) {
@@ -83,26 +65,9 @@ public final class PhysicalEconomy implements LoveEconomy {
         this.scaleVersion = plugin.getConfig().getInt("economy.scale-version", 1);
     }
 
-    /**
-     * (Пере)резолвит мост к ItemsAdder. Безопасно звать повторно: первый раз — из
-     * конструктора (на случай, если ItemsAdder уже включён к этому моменту), второй —
-     * из {@code LoveCorePlugin#onServerLoad}, когда включились уже все соседи.
-     */
-    public void linkItemsAdder(Plugin plugin) {
-        this.itemsAdder = Neighbour.of(plugin.getLogger(), "ItemsAdder");
-        Class<?> customStackClass = itemsAdder.type("dev.lone.itemsadder.api.CustomStack");
-        this.byItemStack = itemsAdder.method(customStackClass, "byItemStack", ItemStack.class);
-        this.getNamespacedId = itemsAdder.method(customStackClass, "getNamespacedID");
-        this.getInstance = itemsAdder.method(customStackClass, "getInstance", String.class);
-        this.getItemStack = itemsAdder.method(customStackClass, "getItemStack");
-        itemsAdder.report("валюта");
-    }
-
-    /** Re-reads currency name and denominations from config.yml, and re-resolves the
-     *  ItemsAdder bridge in case it wasn't up yet at startup (or was reloaded since). */
+    /** Re-reads currency name and denominations from config.yml. */
     public void reload(Plugin plugin) {
         applyConfig(plugin);
-        linkItemsAdder(plugin);
     }
 
     /** Меняет индекс цен вживую и записывает его в config.yml ({@code /lovecoreadmin economy index}). */
@@ -357,23 +322,12 @@ public final class PhysicalEconomy implements LoveEconomy {
     }
 
     private ItemStack templateFor(String itemId) {
-        Object customStack = itemsAdder.call(getInstance, null, itemId);
-        if (customStack == null) {
-            return null;
-        }
-        return (ItemStack) itemsAdder.call(getItemStack, customStack);
+        return content.item(itemId).orElse(null);
     }
 
     @Override
     public long valueOf(ItemStack stack) {
-        if (stack == null || stack.getType() == Material.AIR) {
-            return 0;
-        }
-        Object customStack = itemsAdder.call(byItemStack, null, (Object) stack);
-        if (customStack == null) {
-            return 0;
-        }
-        String id = (String) itemsAdder.call(getNamespacedId, customStack);
+        String id = content.itemId(stack).orElse(null);
         if (id == null) {
             return 0;
         }

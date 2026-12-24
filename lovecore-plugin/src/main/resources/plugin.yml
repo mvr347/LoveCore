@@ -61,8 +61,21 @@ commands:
     aliases: [мтест]
     permission: lovecore.menutest
     permission-message: ""
+  lovepack:
+    description: Предметы, картинки меню и ресурс-пак сервера.
+    usage: /lovepack give|menu|images|zip|reload|send|status|import
+    aliases: [ресурспак]
 
 permissions:
+  lovecore.content.admin:
+    description: Перезагрузка, сборка и раздача ресурс-пака, импорт из ItemsAdder.
+    default: op
+  lovecore.content.give:
+    description: Выдача предметов командой /lovepack give и из меню.
+    default: op
+  lovecore.content.menu:
+    description: Меню каталога предметов и картинок.
+    default: op
   lovecore.menutest:
     description: Просмотр меню плагинов командой /menutest.
     default: op
