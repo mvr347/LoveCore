@@ -293,7 +293,7 @@ LoveCore.service(StatBus.class).ifPresent(bus -> {
 mvn package
 ```
 
-Java 21, Paper 1.21.11. Сборка на пуш настроена в `.github/workflows/build.yml`, там же —
+Java 25, Paper 26.3+. Сборка на пуш настроена в `.github/workflows/build.yml`, там же —
 разбор ресурсных YAML: сломанный `plugin.yml` компиляции не мешает, плагин собирается и не
 поднимается на сервере.
 
