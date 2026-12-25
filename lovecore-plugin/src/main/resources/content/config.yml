@@ -1,0 +1,40 @@
+# Ресурсы сервера: предметы, картинки меню и ресурс-пак (2026-12-24).
+#
+# Файлы предметов лежат в content/packs/<имя>/configs/*.yml в формате ItemsAdder, ассеты - в
+# content/packs/<имя>/resourcepack/assets. Перенести из ItemsAdder: /lovepack import <namespace>.
+
+# auto - если ItemsAdder установлен, все предметы и картинки берутся из него, а свой пак игрокам не
+# отправляется; без ItemsAdder работает свой модуль. own и itemsadder задают это принудительно.
+mode: auto
+
+# Текст pack.mcmeta.
+description: "LoveCore"
+
+host:
+  # self     - раздавать встроенным веб-сервером (нужен открытый порт);
+  # external - пак лежит по готовой ссылке, ты сам загружаешь туда content/output/pack.zip;
+  # s3       - загружать в S3-совместимое хранилище (AWS, Cloudflare R2, MinIO);
+  # none     - не раздавать.
+  # 2026-12-24: по умолчанию none, чтобы модуль не открыл порт без твоего ведома.
+  type: none
+  self:
+    port: 8163
+    # Адрес, по которому игроки видят сервер, например "http://play.example.com:8163/".
+    public-url: ""
+  external:
+    url: ""
+  s3:
+    endpoint: ""      # например https://<account>.r2.cloudflarestorage.com
+    region: auto
+    bucket: ""
+    access-key: ""
+    secret-key: ""
+    public-url: ""    # публичный адрес бакета
+
+send:
+  on-join: true
+  # Отправить онлайн-игрокам сразу, когда пак изменился после reload или zip.
+  on-update: true
+  # true - игрок без пака отключается.
+  required: false
+  prompt: "<gray>Ресурс-пак сервера"

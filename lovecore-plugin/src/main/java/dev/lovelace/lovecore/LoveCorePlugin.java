@@ -1,6 +1,11 @@
 package dev.lovelace.lovecore;
 
 import dev.lovelace.lovecore.api.combat.CombatState;
+import dev.lovelace.lovecore.api.content.ContentService;
+import dev.lovelace.lovecore.content.ContentMenu;
+import dev.lovelace.lovecore.content.ContentModule;
+import dev.lovelace.lovecore.content.ContentPlaceholders;
+import dev.lovelace.lovecore.content.PackCommand;
 import dev.lovelace.lovecore.api.economy.LoveEconomy;
 import dev.lovelace.lovecore.api.economy.PriceOracle;
 import dev.lovelace.lovecore.api.economy.TaxOracle;
@@ -28,7 +33,6 @@ import dev.lovelace.lovecore.territory.ClaimsTerritoryOracle;
 import org.bukkit.Bukkit;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
-import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -51,6 +55,7 @@ public final class LoveCorePlugin extends JavaPlugin implements Listener {
     private BufferedStatBus statBus;
     private CombatTracker combat;
     private PhysicalEconomy economy;
+    private ContentModule content;
     private PriceModel priceModel;
     private ProfileOracle profileOracle;
     private TerritoryOracle territoryOracle;
@@ -72,7 +77,12 @@ public final class LoveCorePlugin extends JavaPlugin implements Listener {
         statBus.start();
         register(StatBus.class, statBus, "StatBus");
 
-        economy = new PhysicalEconomy(this);
+        // Before the economy: coins are content items. A broken content folder never stops the core.
+        content = new ContentModule(this);
+        content.start();
+        register(ContentService.class, content, "ContentService");
+
+        economy = new PhysicalEconomy(this, content);
         register(LoveEconomy.class, economy, "LoveEconomy");
 
         // Модель цен читает рецепты сервера: строится на ServerLoadEvent, когда они загружены.
@@ -109,7 +119,17 @@ public final class LoveCorePlugin extends JavaPlugin implements Listener {
         discordService.load();
         register(dev.lovelace.lovecore.api.discord.DiscordService.class, discordService, "DiscordService");
 
+        var menu = new ContentMenu(this, content);
+        Bukkit.getPluginManager().registerEvents(menu, this);
+        var packCommand = new PackCommand(content, menu);
+        var packCmd = getCommand("lovepack");
+        if (packCmd != null) {
+            packCmd.setExecutor(packCommand);
+            packCmd.setTabCompleter(packCommand);
+        }
+
         if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            ContentPlaceholders.register(this, content);
             new dev.lovelace.lovecore.placeholders.LoveCorePlaceholders(this, loveNotify, taxOracle).register();
             getLogger().info("✓ PlaceholderAPI интеграция (LoveNotify, налог) активирована.");
         }
@@ -154,23 +174,8 @@ public final class LoveCorePlugin extends JavaPlugin implements Listener {
         getLogger().info("LoveCore поднят, служб зарегистрировано: " + registered.size() + ".");
     }
 
-    /**
-     * Re-links the currency bridge the moment ItemsAdder itself enables. ServerLoadEvent is not delivered by every core
-     * (Soulshale logs the currency as disabled), while PluginEnableEvent is; linking is idempotent, so both may run.
-     */
-    @EventHandler
-    public void onPluginEnable(PluginEnableEvent event) {
-        if (economy != null && "ItemsAdder".equals(event.getPlugin().getName())) {
-            economy.linkItemsAdder(this);
-        }
-    }
-
     @EventHandler
     public void onServerLoad(ServerLoadEvent event) {
-        // Экономика (мост к ItemsAdder) резолвится ещё раз здесь по той же причине, что и
-        // оракулы ниже: ItemsAdder мог ещё не включиться, когда ядро строило PhysicalEconomy
-        // в onEnable() — тогда номиналы монет не находились бы вообще до перезапуска сервера.
-        economy.linkItemsAdder(this);
         priceModel.rebuild();
         linkOracles();
         getLogger().info("LoveCore готов, служб зарегистрировано: " + registered.size()
@@ -193,6 +198,9 @@ public final class LoveCorePlugin extends JavaPlugin implements Listener {
         }
         if (discordService != null) {
             discordService.shutdown();
+        }
+        if (content != null) {
+            content.close();
         }
         Bukkit.getServicesManager().unregisterAll(this);
     }

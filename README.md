@@ -225,6 +225,12 @@ boolean applied = notify.setChannelEnabled(player.getUniqueId(), Channel.TITLE, 
 
 То же покажет команда `/lovecore`.
 
+## Ресурсы (замена ItemsAdder)
+
+`plugins/LoveCore/content/packs/<пак>/configs/*.yml` в формате ItemsAdder плюс `resourcepack/assets`. Перенос из ItemsAdder: `/lovepack import voidcore`, затем `/lovepack reload`.
+Настройки раздачи пака: `content/config.yml` (по умолчанию пак не раздаётся, `host.type: none`). Команды: `/lovepack give|menu|images|zip|reload|send|status|import`.
+Пока ItemsAdder установлен (`mode: auto`), предметы и картинки берутся из него. Плагинам: `LoveCore.service(ContentService.class)`.
+
 ## Обращение к ядру
 
 Единственный способ — `LoveCore.service(...)`. Он возвращает `Optional`, и это намеренно:
