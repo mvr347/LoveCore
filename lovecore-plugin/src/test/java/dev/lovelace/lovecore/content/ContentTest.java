@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -160,6 +161,8 @@ class ContentTest {
         assertEquals(8, coin.get("ascent").getAsInt());
 
         assertEquals(result.sha1(), PackBuilder.build(set, glyphs, "test").sha1(), "same input, same bytes");
+        List<String> keys = List.copyOf(meta.keySet());
+        assertEquals(keys.stream().sorted().toList(), keys, "keys are sorted, so the bytes survive a restart");
     }
 
     @Test

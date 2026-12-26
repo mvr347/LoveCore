@@ -2,6 +2,8 @@ package dev.lovelace.lovecore.content;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
@@ -196,7 +198,22 @@ final class PackBuilder {
     }
 
     private static byte[] json(Object value) {
-        return GSON.toJson(value).getBytes(StandardCharsets.UTF_8);
+        return GSON.toJson(sorted(GSON.toJsonTree(value))).getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** Keys in name order: {@code Map.of} iterates differently in every JVM, and the pack's SHA-1 must not. */
+    private static JsonElement sorted(JsonElement element) {
+        if (element instanceof JsonArray array) {
+            JsonArray out = new JsonArray();
+            array.forEach(item -> out.add(sorted(item)));
+            return out;
+        }
+        if (element instanceof JsonObject object) {
+            JsonObject out = new JsonObject();
+            new TreeMap<>(object.asMap()).forEach((key, item) -> out.add(key, sorted(item)));
+            return out;
+        }
+        return element;
     }
 
     private static byte[] zip(TreeMap<String, byte[]> files) throws IOException {
