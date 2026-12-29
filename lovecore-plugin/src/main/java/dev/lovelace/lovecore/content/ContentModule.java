@@ -1,5 +1,8 @@
 package dev.lovelace.lovecore.content;
 
+import dev.lovelace.lovecore.api.LoveCore;
+import dev.lovelace.lovecore.api.auth.AuthOracle;
+import dev.lovelace.lovecore.api.auth.PlayerAuthenticatedEvent;
 import dev.lovelace.lovecore.api.content.ContentLoadedEvent;
 import dev.lovelace.lovecore.api.content.ContentService;
 import net.kyori.adventure.text.Component;
@@ -55,6 +58,7 @@ public final class ContentModule implements ContentService, Listener, AutoClosea
     private final Path root;
     private final ItemFactory factory;
     private final ItemsAdderBridge itemsAdder;
+    private final PackGuard guard;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "LoveCore-content");
         t.setDaemon(true);
@@ -71,6 +75,7 @@ public final class ContentModule implements ContentService, Listener, AutoClosea
         this.root = plugin.getDataFolder().toPath().resolve("content");
         this.factory = new ItemFactory(plugin);
         this.itemsAdder = new ItemsAdderBridge(plugin.getLogger());
+        this.guard = new PackGuard(plugin, this);
     }
 
     /** Reads the definitions right away (the economy needs coins at once) and builds the pack in the background. */
@@ -86,6 +91,7 @@ public final class ContentModule implements ContentService, Listener, AutoClosea
             plugin.getLogger().log(Level.SEVERE, "content: не удалось прочитать папку content", e);
         }
         Bukkit.getPluginManager().registerEvents(this, plugin);
+        Bukkit.getPluginManager().registerEvents(guard, plugin);
         ContentSet set = loaded.set();
         plugin.getLogger().info("content: режим " + mode() + ", предметов " + set.items.size()
                 + ", картинок " + set.images.size() + ".");
@@ -197,9 +203,9 @@ public final class ContentModule implements ContentService, Listener, AutoClosea
             result.problems().forEach(p -> reply(report, p));
             reply(report, "пак собран: " + result.items() + " предметов, " + result.images() + " картинок, "
                     + result.zip().length / 1024 + " КБ" + (url == null ? ", игрокам не отправляется" : ""));
-            if (url != null && config.getBoolean("send.on-update", true)
-                    && (previous == null || !previous.sha1().equals(result.sha1()))) {
-                onMain(() -> Bukkit.getOnlinePlayers().forEach(this::send));
+            if (url != null) {
+                boolean changed = previous == null || !previous.sha1().equals(result.sha1());
+                onMain(() -> Bukkit.getOnlinePlayers().forEach(player -> offerAfterBuild(player, changed)));
             }
         } catch (IOException | RuntimeException e) {
             plugin.getLogger().log(Level.WARNING, "content: пак не собран", e);
@@ -217,24 +223,73 @@ public final class ContentModule implements ContentService, Listener, AutoClosea
         }
     }
 
-    /** Offers the current pack; false when there is nothing to offer. */
+    /** A new or first build: tell those who are already online. */
+    private void offerAfterBuild(Player player, boolean changed) {
+        boolean onUpdate = config.getBoolean("send.on-update", true);
+        if (guard.gate().offeredAny(player.getUniqueId())) {
+            // An update is not held: freezing everyone in the middle of a game would hurt more than it protects.
+            if (onUpdate && changed) {
+                send(player, false);
+            }
+        } else if ((onUpdate || config.getBoolean("send.on-join", true)) && readyFor(player)) {
+            send(player, true);
+        }
+    }
+
+    /** False while the pack is to wait for the login and the player has not logged in yet. */
+    private boolean readyFor(Player player) {
+        return !config.getBoolean("send.after-auth", false)
+                || LoveCore.service(AuthOracle.class)
+                        .map(oracle -> oracle.isAuthenticated(player.getUniqueId())).orElse(true);
+    }
+
+    /** The automatic offer, at most once per pack and connection. */
+    private void offer(Player player) {
+        Pack current = pack;
+        if (player.isOnline() && current != null && config.getBoolean("send.on-join", true)
+                && !guard.gate().offeredAlready(player.getUniqueId(), current.sha1()) && readyFor(player)) {
+            send(player, true);
+        }
+    }
+
+    /** Offers the current pack again, on request; false when there is nothing to offer. */
     boolean send(Player player) {
+        return send(player, false);
+    }
+
+    /** With {@code hold} the player is protected until the pack is loaded (see {@link PackGuard}). */
+    boolean send(Player player, boolean hold) {
         Pack current = pack;
         if (current == null || current.url() == null || mode() != Mode.OWN) {
             return false;
         }
         String prompt = config.getString("send.prompt", "");
         Component message = prompt == null || prompt.isBlank() ? null : MiniMessage.miniMessage().deserialize(prompt);
-        player.setResourcePack(PACK_ID, current.url(), HexFormat.of().parseHex(current.sha1()), message,
-                config.getBoolean("send.required", false));
+        boolean required = config.getBoolean("send.required", false) || guard.kicksOnDecline();
+        guard.offered(player, current.sha1(), hold);
+        player.setResourcePack(PACK_ID, current.url(), HexFormat.of().parseHex(current.sha1()), message, required);
         return true;
     }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
-        if (config.getBoolean("send.on-join", true)) {
-            send(event.getPlayer());
+        offer(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onAuthenticated(PlayerAuthenticatedEvent event) {
+        if (config.getBoolean("send.after-auth", false)) {
+            // LoveAuth moves the player out of its lobby two ticks after the login.
+            Bukkit.getScheduler().runTaskLater(plugin, () -> offer(event.player()), 5L);
         }
+    }
+
+    YamlConfiguration config() {
+        return config;
+    }
+
+    static UUID packId() {
+        return PACK_ID;
     }
 
     /** Copies one ItemsAdder contents folder into content/packs. Never overwrites an existing pack. */
