@@ -77,9 +77,9 @@ public class TaxCommand implements CommandExecutor, TabCompleter {
         final Player subject = player;
         sender.sendMessage(mm.deserialize("<dark_gray>========== <aqua>Налог</aqua> ==========</dark_gray>"));
         sender.sendMessage(mm.deserialize(String.format(Locale.ROOT,
-                "<gray>Ставка на покупки/продажи NPC: <yellow>%.1f%%</yellow></gray>", rate)));
+                "<gray>Ставка на покупки у NPC: <yellow>%.1f%%</yellow></gray>", rate)));
         sender.sendMessage(mm.deserialize(String.format(Locale.ROOT,
-                "<gray>Ставка на прямые сделки с игроками: <yellow>%.1f%%</yellow></gray>", tradeRate)));
+                "<gray>Ставка на рынке лавок: <yellow>%.1f%%</yellow></gray>", tradeRate)));
         LoveCore.service(BehaviorLevels.class).ifPresent(levels -> {
             sender.sendMessage(mm.deserialize(String.format(Locale.ROOT,
                     "<dark_gray>Вежливость: ступень %d, стиль игры: ступень %d.</dark_gray>",

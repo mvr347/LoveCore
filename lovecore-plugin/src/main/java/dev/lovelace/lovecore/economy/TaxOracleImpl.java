@@ -6,12 +6,16 @@ import dev.lovelace.lovecore.api.social.BehaviorLevels;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.plugin.Plugin;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Считает единую ставку налога по ступеням LoveBehavior.
+ *
+ * <p>2026-12-31: покупки у NPC ({@link #rate}) идут по своей шкале {@code tax.npc-percent-by-politeness}
+ * (выбор владельца: та же, что в обмене LoveTrades). Формула ниже теперь только для рынка ({@link #tradeRate}).</p>
  *
  * <p>Формула: ступень вежливости "Ужасно" (0) всегда даёт {@code terrible-forced-percent} без
  * исключений — стиль игры её не трогает. На остальных ступенях берётся базовая ставка по
@@ -40,6 +44,9 @@ public final class TaxOracleImpl implements TaxOracle {
     private volatile double aggressiveBonusPercent;
     private volatile double tradeSofteningPercent;
     private volatile int clanCreationBlockedBelowPoliteness;
+    private volatile double[] npcPercentByPoliteness = DEFAULT_NPC_PERCENT;
+
+    private static final double[] DEFAULT_NPC_PERCENT = {75, 30, 25, 20, 15, 10, 5};
 
     public TaxOracleImpl(Plugin plugin) {
         this.plugin = plugin;
@@ -67,6 +74,9 @@ public final class TaxOracleImpl implements TaxOracle {
         maxPercent = section == null ? 75.0 : section.getDouble("max-percent", 75.0);
         aggressiveBonusPercent = section == null ? 12.0 : section.getDouble("aggressive-bonus-percent", 12.0);
         tradeSofteningPercent = section == null ? 50.0 : section.getDouble("trade-softening-percent", 50.0);
+        List<Double> npc = section == null ? List.of() : section.getDoubleList("npc-percent-by-politeness");
+        npcPercentByPoliteness = npc.size() == DEFAULT_NPC_PERCENT.length
+                ? npc.stream().mapToDouble(Double::doubleValue).toArray() : DEFAULT_NPC_PERCENT;
         clanCreationBlockedBelowPoliteness = section == null ? 2 : section.getInt("clan-creation-blocked-below-politeness", 2);
     }
 
@@ -84,6 +94,20 @@ public final class TaxOracleImpl implements TaxOracle {
 
     @Override
     public double rate(UUID playerId) {
+        if (!enabled) {
+            return 0.0;
+        }
+        BehaviorLevels levels = LoveCore.service(BehaviorLevels.class).orElse(null);
+        int politeness = levels == null || playerId == null ? BehaviorLevels.MAX_LEVEL / 2 : levels.politenessLevel(playerId);
+        return npcPercent(npcPercentByPoliteness, politeness) / 100.0;
+    }
+
+    static double npcPercent(double[] scale, int politeness) {
+        return Math.max(0.0, Math.min(100.0, scale[Math.max(0, Math.min(scale.length - 1, politeness))]));
+    }
+
+    /** The market rate (player shops and trades), before the trade softening: politeness shifted by play style. */
+    private double marketRate(UUID playerId) {
         if (!enabled) {
             return 0.0;
         }
@@ -115,7 +139,7 @@ public final class TaxOracleImpl implements TaxOracle {
         }
         BehaviorLevels levels = LoveCore.service(BehaviorLevels.class).orElse(null);
         int politeness = levels == null || playerId == null ? BehaviorLevels.MAX_LEVEL / 2 : levels.politenessLevel(playerId);
-        double full = rate(playerId);
+        double full = marketRate(playerId);
         if (politeness <= 0) {
             return full;
         }
