@@ -251,19 +251,31 @@ public final class DiscordServiceImpl implements DiscordService, AutoCloseable {
     public void registerPrivateMenu(String id, String label, java.util.function.Function<String,Map<String,Object>> render) { privateMenus.register(id,label,render); }
     public void registerPrivateMenu(String id, String label, java.util.function.Predicate<String> visible, java.util.function.Function<String,Map<String,Object>> render) { privateMenus.register(id,label,visible,render); }
     public void unregisterPrivateMenu(String id) { privateMenus.unregister(id); }
+    /** Opens the menu from outside the DM: the user must see a new message, not a silent edit of an old one. */
     public CompletableFuture<Boolean> openPrivateMenu(String user, String section) {
-        if (!isEnabled() || privateMenus == null) return CompletableFuture.completedFuture(false);
-        if (!privateMenus.begin(user)) return CompletableFuture.completedFuture(false);
-        return httpExecutor.supply(() -> { var card=new java.util.LinkedHashMap<>(privateMenus.render(user, section));card.put("nonce",cap("menu:"+user,25));card.put("enforce_nonce",true);return gson.toJson(card); }).thenCompose(json ->
+        return showPrivateMenu(user, section, true).thenApply(java.util.Objects::nonNull);
+    }
+    /** Returns the link to the menu card, or null when it could not be shown. */
+    private CompletableFuture<String> showPrivateMenu(String user, String section, boolean fresh) {
+        if (!isEnabled() || privateMenus == null) return CompletableFuture.completedFuture(null);
+        if (!privateMenus.begin(user)) return CompletableFuture.completedFuture(null);
+        return httpExecutor.supply(() -> gson.toJson(PrivateMenuHub.card(privateMenus.render(user, section), user, fresh))).thenCompose(json ->
             createDmChannel(user).thenCompose(channel -> {
-                if (channel == null) return CompletableFuture.completedFuture(false);
+                if (channel == null) return CompletableFuture.completedFuture((String) null);
                 PrivateMenuHub.Message old;
                 try { old = privateMenus.get(user); } catch (java.sql.SQLException e) { return CompletableFuture.failedFuture(e); }
                 String previous = old != null && channel.equals(old.channel()) ? old.id() : null;
-                return updateMenuMessage(channel,json,previous)
-                    .thenApply(message -> { if(message==null)return false;
-                        try { privateMenus.save(user,channel,message); } catch(java.sql.SQLException e){throw new java.util.concurrent.CompletionException(e);} return true; });
-            })).whenComplete((ok,error)->privateMenus.end(user));
+                return updateMenuMessage(channel,json,fresh?null:previous)
+                    .thenApply(message -> { if(message==null)return null;
+                        try { privateMenus.save(user,channel,message); } catch(java.sql.SQLException e){throw new java.util.concurrent.CompletionException(e);}
+                        if(fresh&&previous!=null&&!previous.equals(message))deleteMessage(channel,previous);
+                        return "https://discord.com/channels/@me/"+channel+"/"+message; });
+            })).whenComplete((link,error)->privateMenus.end(user));
+    }
+    /** Deletes one message of the bot in any channel; an already deleted message counts as success. */
+    public CompletableFuture<Boolean> deleteMessage(String channel,String message) {
+        if(channel==null||message==null||!channel.matches("[0-9]{5,25}")||!message.matches("[0-9]{5,25}"))return CompletableFuture.completedFuture(false);
+        return request("DELETE","/channels/"+channel+"/messages/"+message,null).thenApply(response->response!=null&&(response.statusCode()==204||response.statusCode()==404));
     }
     // Recreate only after a confirmed deletion, never after a timeout or a rate limit.
     private CompletableFuture<String> updateMenuMessage(String channel,String json,String previous) {
@@ -276,17 +288,35 @@ public final class DiscordServiceImpl implements DiscordService, AutoCloseable {
     }
     private void onInteraction(dev.lovelace.lovecore.api.discord.DiscordInteraction interaction) {
         if (interaction.name().equals("меню") || interaction.name().startsWith("lc:menu:")) {
-            boolean component=interaction.name().startsWith("lc:menu:");
-            String section=component?interaction.name().substring("lc:menu:".length()):"home";
-            respond(interaction,component ? "{\"type\":6}" : "{\"type\":4,\"data\":{\"content\":\"Меню отправлено в личные сообщения.\",\"flags\":64}}")
-                .thenCompose(ok -> ok ? openPrivateMenu(interaction.userId(),section) : CompletableFuture.completedFuture(false))
-                .thenAccept(ok -> { if(!ok) editResponse(interaction,"Не удалось открыть личное меню. Разрешите сообщения от бота и повторите."); });
+            openFromInteraction(interaction);
             return;
         }
         for(var listener:interactions)try{if(listener.onInteraction(interaction))return;}catch(RuntimeException e){plugin.getLogger().warning("Ошибка обработчика Discord");}
         // Not ours: another gateway on the same token (LoveAuth) answers it, and a second answer would break it.
         if(!ownership.owns(interaction.type(),interaction.name()))return;
         respond(interaction,"{\"type\":4,\"data\":{\"content\":\"Действие временно недоступно\",\"flags\":64}}");
+    }
+    private void openFromInteraction(dev.lovelace.lovecore.api.discord.DiscordInteraction interaction) {
+        boolean component=interaction.name().startsWith("lc:menu:");
+        String section=component?interaction.name().substring("lc:menu:".length()):"home";
+        // A button on the DM card edits that card. Everything else comes from a server channel,
+        // where an edit of an old DM is invisible to the user.
+        boolean inPlace=component&&(interaction.guildId()==null||interaction.guildId().isBlank());
+        respond(interaction,inPlace ? "{\"type\":6}" : "{\"type\":4,\"data\":{\"content\":\"Открываю меню в личных сообщениях…\",\"flags\":64}}")
+            .thenCompose(ok -> ok ? showPrivateMenu(interaction.userId(),section,!inPlace) : CompletableFuture.completedFuture((String)null))
+            .handle((link,error) -> {
+                if(link==null) {
+                    if(error!=null)plugin.getLogger().warning("Личное меню Discord: "+error.getClass().getSimpleName());
+                    String failed="Не удалось открыть личное меню. Разрешите сообщения от бота и повторите.";
+                    if(inPlace)sendPostRequest("/webhooks/"+interaction.applicationId()+"/"+interaction.token(),"{\"content\":\""+failed+"\",\"flags\":64}");
+                    else editResponse(interaction,failed);
+                } else if(!inPlace) {
+                    editResponse(interaction,"Меню отправлено в личные сообщения: "+link);
+                    CompletableFuture.delayedExecutor(30,java.util.concurrent.TimeUnit.SECONDS).execute(() ->
+                        request("DELETE","/webhooks/"+interaction.applicationId()+"/"+interaction.token()+"/messages/@original",null));
+                }
+                return null;
+            });
     }
     @Override public void claimInteractionPrefix(String prefix){ownership.claimPrefix(prefix);}
     @Override public CompletableFuture<Boolean> registerCommand(String name,String description,Map<String,String> options) {
