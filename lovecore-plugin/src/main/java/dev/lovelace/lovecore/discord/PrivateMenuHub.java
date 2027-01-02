@@ -118,6 +118,20 @@ final class PrivateMenuHub implements AutoCloseable {
         Map.of("parse", List.of()));
   }
 
+  /**
+   * The nonce makes a retried creation return the same message. A deliberately new card must not
+   * carry it, or Discord hands back the previous one and the user sees nothing new.
+   */
+  static Map<String, Object> card(Map<String, Object> rendered, String owner, boolean fresh) {
+    var card = new LinkedHashMap<>(rendered);
+    if (!fresh) {
+      String nonce = "menu:" + owner;
+      card.put("nonce", nonce.length() > 25 ? nonce.substring(0, 25) : nonce);
+      card.put("enforce_nonce", true);
+    }
+    return card;
+  }
+
   static Map<String, Object> button(String id, String label) {
     return Map.of(
         "type", 2, "style", id.equals("lc:menu:home") ? 2 : 1, "custom_id", id, "label", label);

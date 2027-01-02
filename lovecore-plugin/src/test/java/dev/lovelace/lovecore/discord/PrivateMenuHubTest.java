@@ -73,4 +73,13 @@ class PrivateMenuHubTest {
           hub.render("senior", "staff").toString().contains("Секрет"));
     }
   }
+
+  @Test
+  void aCardOpenedFromAServerIsNotDeduplicatedAgainstTheOldOne() {
+    var rendered = Map.<String, Object>of("content", "");
+    assertFalse(PrivateMenuHub.card(rendered, "123456789012345678901234", true).containsKey("nonce"));
+    var edited = PrivateMenuHub.card(rendered, "123456789012345678901234", false);
+    assertEquals(25, ((String) edited.get("nonce")).length());
+    assertEquals(true, edited.get("enforce_nonce"));
+  }
 }
